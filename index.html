@@ -475,6 +475,15 @@ body.touron .pbar{display:none}
 @media(max-width:600px){.twcard img{width:64px;height:64px}}
 #ttsBar{position:sticky;top:0;z-index:130;background:#fff4d6;color:#3a2a00;border-bottom:2px solid #e7b440;padding:10px 14px;display:flex;flex-direction:column;gap:6px;font-size:14.5px;line-height:1.6}
 #ttsBar .row{gap:6px}
+
+/* full, uncropped level banner */
+.lvban{aspect-ratio:auto;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:center;background:var(--hero)}
+.lvban img{width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;object-position:center}
+.lvban .cap{position:static;background:none;padding:22px 26px}
+.lvban .cap b{font-size:clamp(20px,2.3vw,27px);line-height:1.35;margin-bottom:8px}
+.lvban .cap span{font-size:15px}
+@media(max-width:700px){.lvban{grid-template-columns:1fr}.lvban .cap{padding:12px 14px 14px}.lvban .cap b{font-size:18px}.lvban .cap span{font-size:12px}}
+.chban{max-height:none;max-width:720px;margin:8px auto 12px}.chban img{height:auto;max-height:none;object-fit:contain}
 </style>
 </head>
 <body>
