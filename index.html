@@ -466,6 +466,13 @@ body.touron .pbar{display:none}
 .think .tk-l1:hover{border-color:#13706b}.think .tk-l2:hover{border-color:#b8452f}.think .tk-l3:hover{border-color:#3f9a44}
 .tkgo{margin-top:12px;font-weight:800;color:#fff;border-radius:999px;padding:7px 16px;font-size:14.5px}
 .tk-l1 .tkgo{background:#13706b}.tk-l2 .tkgo{background:#b8452f}.tk-l3 .tkgo{background:#3f9a44}
+#trWel{position:fixed;inset:0;z-index:125;background:rgba(10,16,16,.55);display:grid;place-items:center;padding:16px}
+.twcard{background:var(--card);color:var(--ink);border:2px solid var(--amber);border-radius:22px;padding:18px;max-width:440px;display:flex;gap:14px;align-items:flex-start;box-shadow:0 20px 50px rgba(0,0,0,.35);animation:trhop .5s ease}
+.twcard img{width:88px;height:88px;border-radius:20px;object-fit:cover;flex:0 0 auto}
+.twcard b{font-size:19px}.twcard p{margin:6px 0 12px;line-height:1.7}
+.twbtn{display:flex;gap:8px;flex-wrap:wrap}.twbtn button{border:1px solid var(--line);background:var(--paper,#fff);color:var(--ink);border-radius:999px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}
+.twbtn button.p{background:var(--amber);border-color:var(--amber);color:#1b1205;font-size:16px}
+@media(max-width:600px){.twcard img{width:64px;height:64px}}
 </style>
 </head>
 <body>
@@ -635,10 +642,13 @@ function kkPlay(key,rate,onend,fallback,spans,wt){
   a.onended=fin;a.onerror=bad;a.play().catch(bad);};
   kkPack(key).then(pk=>{if(pk[key])go("data:audio/mpeg;base64,"+pk[key]);else bad();}).catch(bad);
 }
+/* 中文語音讀音修正：有些裝置的中文語音把「廣」唸錯，改用同音字送給語音（畫面文字不變） */
+const ZH_FIX=[[/廣/g,"獷"]];
+function zhFix(t){let s=String(t);ZH_FIX.forEach(([a,b])=>s=s.replace(a,b));return s;}
 function utter(text,lang,rate,onend){
   if(String(lang).startsWith("en")&&kkOn()){const key=kkKey(text);if(key){kkPlay(key,rate,onend,()=>utter(text,lang,rate,onend));return;}}
   if(!("speechSynthesis" in window)){toast("這個瀏覽器不支援語音朗讀");if(onend)setTimeout(onend,200);return;}
-  const u=new SpeechSynthesisUtterance(text);u.lang=lang;u.rate=rate||1;u.pitch=1;
+  const u=new SpeechSynthesisUtterance(String(lang).startsWith("zh")?zhFix(text):text);u.lang=lang;u.rate=rate||1;u.pitch=1;
   const v=pickV(lang);if(v)u.voice=v;
   let done=false;const fin=()=>{if(done)return;done=true;if(onend)onend();};
   u.onend=fin;u.onerror=fin;HOLD.push(u);if(HOLD.length>20)HOLD.shift();
@@ -725,7 +735,7 @@ function readKara(el,rate,onend,keep){
   const spanAt=ci=>{let i=0;while(i+1<offs.length&&offs[i+1]<=ci)i++;return i;};
   const chunks=chunksOf(text,l);let ci=0;
   const lang=l==="zh"?"zh-TW":enLang();
-  const spoken=t=>l==="en"?t.replace(/\bA\b(?=\s+[A-Za-z])/g,"a"):t;
+  const spoken=t=>l==="en"?t.replace(/\bA\b(?=\s+[A-Za-z])/g,"a"):zhFix(t);
   const finish=()=>{cancelAnimationFrame(raf);if(cur>=0&&spans[cur])spans[cur].classList.remove("on");cur=-1;if(my===SEQ&&onend)onend();};
   const next=()=>{
     if(my!==SEQ){cancelAnimationFrame(raf);return;}
@@ -1871,7 +1881,7 @@ const TOUR=[
 const TR={i:0,on:false,auto:true,tm:null,t0:0,dur:0};
 function trEls(){let o=$("tour");if(!o){o=document.createElement("div");o.id="tour";o.innerHTML='<div class="trhole"></div><div class="trbub" role="dialog" aria-live="polite"></div>';document.body.appendChild(o);}return o;}
 function tourStart(){stopSpeak();TR.from=location.hash||"#home";TR.on=true;TR.i=0;TR.auto=true;trEls().hidden=false;document.body.classList.add("touron");tourShow();}
-function tourEnd(){TR.on=false;clearTimeout(TR.tm);cancelAnimationFrame(TR.raf);stopSpeak();const o=$("tour");if(o)o.hidden=true;document.body.classList.remove("touron");try{localStorage.setItem("vxsor:tour","1");}catch(e){}if(TR.from&&location.hash!==TR.from)location.hash=TR.from;}
+function tourEnd(){TR.on=false;clearTimeout(TR.tm);cancelAnimationFrame(TR.raf);stopSpeak();const o=$("tour");if(o)o.hidden=true;document.body.classList.remove("touron");try{localStorage.setItem("vxsor:tour","1");}catch(e){}if(TR.from&&location.hash!==TR.from)location.hash=TR.from;[60,400,800].forEach(t=>setTimeout(toTop,t));}
 function trPlace(){
   if(!TR.on)return;const st=TOUR[TR.i],el=document.querySelector(st[1]),o=trEls(),h=o.querySelector(".trhole"),bb=o.querySelector(".trbub");
   const vw=innerWidth,vh=innerHeight;
@@ -1911,10 +1921,24 @@ function tourShow(){
 }
 addEventListener("resize",()=>trPlace());addEventListener("scroll",()=>trPlace(),{passive:true});
 document.addEventListener("keydown",e=>{if(!TR.on)return;if(e.key==="Escape")tourEnd();else if(e.key==="ArrowRight")$("trNext").click();else if(e.key==="ArrowLeft")$("trPrev").click();});
-$("tourBtn").onclick=tourStart;
+$("tourBtn").onclick=()=>{try{const u=new SpeechSynthesisUtterance("嗨");u.lang="zh-TW";u.volume=0;speechSynthesis.speak(u);}catch(e){}tourStart();};
 /* 每次進入頁面，艾可就開始導覽（可勾選「下次不要自動開始」） */
 let TOUR_OFF=false;try{TOUR_OFF=localStorage.getItem("vxsor:tourOff")==="1";}catch(e){}
-if(!TOUR_OFF)setTimeout(()=>{if(!TR.on)tourStart();},700);
+try{history.scrollRestoration="manual";}catch(e){}
+const toTop=()=>{window.scrollTo(0,0);document.documentElement.scrollTop=0;};
+toTop();addEventListener("load",()=>setTimeout(toTop,50));
+/* 手機、平板規定「先點一下」才能出聲：艾可先打招呼，點了按鈕才開始有聲導覽 */
+function tourWelcome(){
+  const o=document.createElement("div");o.id="trWel";
+  o.innerHTML=`<div class="twcard"><img src="${ECHO.e1}" alt="艾可"><div><b>嗨！我是艾可 👋</b><p>第一次來聲紋秘境嗎？我花 1 分鐘、用聲音帶你逛一圈！</p>
+    <div class="twbtn"><button id="twGo" class="p">🔊 開始有聲導覽</button><button id="twNo">先不用</button></div>
+    <label class="troff"><input type="checkbox" id="twOff"> 下次不要再問（可按上方 🧭 再看）</label></div></div>`;
+  document.body.appendChild(o);
+  const off=()=>{if($("twOff").checked){TOUR_OFF=true;try{localStorage.setItem("vxsor:tourOff","1");}catch(e){}}};
+  $("twGo").onclick=()=>{off();try{const u=new SpeechSynthesisUtterance("嗨");u.lang="zh-TW";u.volume=0;speechSynthesis.speak(u);}catch(e){}o.remove();tourStart();};
+  $("twNo").onclick=()=>{off();o.remove();toTop();};
+}
+if(!TOUR_OFF)setTimeout(()=>{if(!TR.on)tourWelcome();},600);
 /* 瀏覽器規定要先點一下才能出聲：點任何地方後，艾可重唸目前這一步 */
 document.addEventListener("pointerdown",e=>{if(TR.on&&TR.mute&&S.zh&&!e.target.closest("#trSkip,#trOff")){TR.mute=false;const n=$("trTap");if(n)n.remove();tourShow();}},true);
 </script>
