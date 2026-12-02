@@ -473,6 +473,8 @@ body.touron .pbar{display:none}
 .twbtn{display:flex;gap:8px;flex-wrap:wrap}.twbtn button{border:1px solid var(--line);background:var(--paper,#fff);color:var(--ink);border-radius:999px;padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}
 .twbtn button.p{background:var(--amber);border-color:var(--amber);color:#1b1205;font-size:16px}
 @media(max-width:600px){.twcard img{width:64px;height:64px}}
+#ttsBar{position:sticky;top:0;z-index:130;background:#fff4d6;color:#3a2a00;border-bottom:2px solid #e7b440;padding:10px 14px;display:flex;flex-direction:column;gap:6px;font-size:14.5px;line-height:1.6}
+#ttsBar .row{gap:6px}
 </style>
 </head>
 <body>
@@ -625,7 +627,9 @@ function stopSpeak(){SEQ++;if(typeof PL!=="undefined"&&PL.on&&!PL._int&&!PL.paus
 /* ═════════ Kokoro AI 語音（預先生成的例句、生活用語音檔） ═════════ */
 let KKMAP=null,KKFAIL=false,KKSKIP=null;
 const kkNz=t=>String(t||"").replace(/\s+/g," ").trim();
-const kkOn=()=>S.voice==="kk"&&!KKFAIL;
+/* 沒有內建語音的瀏覽器（LINE、FB、IG 等 App 內建瀏覽器常見）：英文句子自動改用 AI 語音檔 */
+const NO_TTS=!("speechSynthesis" in window)||typeof SpeechSynthesisUtterance==="undefined";
+const kkOn=()=>(S.voice==="kk"||NO_TTS)&&!KKFAIL;
 function kkKey(text){if(!KKMAP){KKMAP=new Map();Object.keys(D.L).forEach(k=>D.L[k].words.forEach(w=>{KKMAP.set(kkNz(w.ex),k+"_ex_"+w.n);const L=LIFE&&LIFE[k]&&LIFE[k][w.n];if(L)KKMAP.set(kkNz(L[0]),k+"_lf_"+w.n);}));}return KKMAP.get(kkNz(text));}
 const KKP={};/* 音檔包：kk/us_l1.json…，第一次用到才下載 */
 function kkPack(key){const p=(S.acc==="GB"?"gb":"us")+"_"+key.slice(0,2);if(!KKP[p])KKP[p]=fetch("kk/"+p+".json").then(r=>{if(!r.ok)throw 0;return r.json();}).catch(e=>{delete KKP[p];throw e;});return KKP[p];}
@@ -644,10 +648,23 @@ function kkPlay(key,rate,onend,fallback,spans,wt){
 }
 /* 中文語音讀音修正：有些裝置的中文語音把「廣」唸錯，改用同音字送給語音（畫面文字不變） */
 const ZH_FIX=[[/廣/g,"獷"]];
+let TTS_TOLD=false;
+function ttsHelp(){if(TTS_TOLD)return;TTS_TOLD=true;toast("這個瀏覽器沒有內建朗讀語音：英文例句已改用 AI 語音；故事與中文朗讀請改用 Safari 或 Chrome 開啟");ttsBanner(true);}
+function ttsBanner(force){
+  const ua=navigator.userAgent||"",inApp=/Line\/|FBAN|FBAV|FB_IAB|Instagram|MicroMessenger|; wv\)|WebView/i.test(ua);
+  if(!(NO_TTS||inApp||force)||$("ttsBar"))return;
+  const isLine=/Line\//i.test(ua),url=location.href.split("#")[0],ext=url+(url.includes("?")?"&":"?")+"openExternalBrowser=1"+location.hash;
+  const d=document.createElement("div");d.id="ttsBar";
+  d.innerHTML=`<b>🔇 ${NO_TTS?"這個瀏覽器沒有朗讀功能":"你正在 App 內建瀏覽器中"}</b><span>${NO_TTS?"真人單字和 AI 英文例句照常能聽；故事與中文朗讀":"朗讀、錄音可能無法使用，"}請改用 <b>Safari／Chrome</b> 開啟：點右上角「⋯」或「分享」→「用瀏覽器開啟」。</span>
+    <div class="row">${isLine?`<a class="btn sm p" href="${esc(ext)}">🌐 用外部瀏覽器開啟</a>`:""}<button class="btn sm" id="ttsCopy">📋 複製網址</button><button class="btn sm g" id="ttsX">知道了</button></div>`;
+  document.body.prepend(d);
+  $("ttsCopy").onclick=()=>{const u=location.href;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>toast("已複製網址，貼到 Safari 或 Chrome 開啟")).catch(()=>prompt("請複製這個網址，到 Safari 或 Chrome 開啟：",u));};
+  $("ttsX").onclick=()=>d.remove();
+}
 function zhFix(t){let s=String(t);ZH_FIX.forEach(([a,b])=>s=s.replace(a,b));return s;}
 function utter(text,lang,rate,onend){
   if(String(lang).startsWith("en")&&kkOn()){const key=kkKey(text);if(key){kkPlay(key,rate,onend,()=>utter(text,lang,rate,onend));return;}}
-  if(!("speechSynthesis" in window)){toast("這個瀏覽器不支援語音朗讀");if(onend)setTimeout(onend,200);return;}
+  if(NO_TTS){ttsHelp();if(onend)setTimeout(onend,200);return;}
   const u=new SpeechSynthesisUtterance(String(lang).startsWith("zh")?zhFix(text):text);u.lang=lang;u.rate=rate||1;u.pitch=1;
   const v=pickV(lang);if(v)u.voice=v;
   let done=false;const fin=()=>{if(done)return;done=true;if(onend)onend();};
@@ -730,6 +747,7 @@ function readKara(el,rate,onend,keep){
   const offs=spans.map(s=>+s.dataset.o), wt=weights(spans,text,l), ck=calKey(l);
   if(KKSKIP===el)KKSKIP=null;
   else if(l==="en"&&kkOn()){const key=kkKey(text);if(key){kkPlay(key,rate,onend,()=>{KKSKIP=el;readKara(el,rate,onend,true);},spans,wt);return;}}
+  if(NO_TTS){ttsHelp();if(onend)setTimeout(onend,200);return;}
   let base=CAL[ck]||(l==="zh"?205:58), cur=-1, raf=null;
   const hl=i=>{if(i===cur)return;if(cur>=0&&spans[cur])spans[cur].classList.remove("on");cur=i;if(spans[i]){spans[i].classList.add("on");if(l==="en"||i%6===0)keepVisible(spans[i]);}};
   const spanAt=ci=>{let i=0;while(i+1<offs.length&&offs[i+1]<=ci)i++;return i;};
@@ -1866,6 +1884,7 @@ function paneNote(p){p.innerHTML=`<div class="card" style="display:flex;gap:10px
 /* ═════════ 啟動 ═════════ */
 plBind();
 useLevel("l1");parseHash();render();
+setTimeout(()=>ttsBanner(false),300);
 /* ═════════ 1 分鐘使用導覽 ═════════ */
 const TOUR=[
  ["home",".trio","嗨！我是艾可，聲紋秘境的嚮導。這是 SoR 字典認證三部曲：初級偵探、中級廚神、高級發明家，點故事卡就能出發！","e1"],
