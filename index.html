@@ -918,7 +918,7 @@ function render(){
   app.innerHTML=levelShell();
   const p=$("pane");
   NBshow(ROUTE.tab==="note");
-  ({map:paneMap,ch:paneChapter,sent:paneSent,life:paneLife,dex:paneDex,room:paneRoom,read:paneRead,guide:paneGuide,me:paneMe,note:paneNote}[ROUTE.tab]||paneMap)(p);
+  ({map:paneMap,ch:paneChapter,sent:paneSent,life:paneLife,game:paneGame,dex:paneDex,room:paneRoom,read:paneRead,guide:paneGuide,me:paneMe,note:paneNote}[ROUTE.tab]||paneMap)(p);
 }
 
 /* ═════════ 總覽頁 ═════════ */
@@ -1033,11 +1033,25 @@ function bindHome(){
 /* ═════════ 初級：外框 ═════════ */
 function levelShell(){
   const room=Object.keys(S.room).length;
-  const tabs=[["map","🗺️ 冒險地圖"],["sent","🗣️ 一點通句子"],["read",LV.readTab],["dex","📇 探險圖鑑"],["room","🚪 錯題密室"+(room?'<b class="badge">'+room+'</b>':"")],["life","💬 生活用語"],["me","🎒 我的"+(S.ck&&S.ck[ymd(new Date())]?"":'<b class="badge">打卡</b>')],["note","📒 筆記本"],["guide","🧭 玩法・設計"]];
+  const tabs=[["map","🗺️ 冒險地圖"],["sent","🗣️ 一點通句子"],["read",LV.readTab],["dex","📇 探險圖鑑"],["room","🚪 錯題密室"+(room?'<b class="badge">'+room+'</b>':"")],["life","💬 生活用語"],["game","🎮 遊戲樂園"],["me","🎒 我的"+(S.ck&&S.ck[ymd(new Date())]?"":'<b class="badge">打卡</b>')],["note","📒 筆記本"],["guide","🧭 玩法・設計"]];
   const cur=ROUTE.tab==="ch"?"map":ROUTE.tab;
   const sw=`<div class="lvsw">${LEVELS.filter(l=>l.open).map(l=>`<button class="lvb${l.k===LK?" on":""}" data-go="${l.k}/${cur==="ch"?"map":cur}">${l.ic} ${l.nm}</button>`).join("")}<span class="lvt">《${esc(LV.zh)}》</span></div>`;
   return sw+`<nav class="tabs">${tabs.map(([k,n])=>`<button class="tab${cur===k?" on":""}" data-go="${LK}/${k}">${n}</button>`).join("")}</nav><div id="pane"></div>`;
 }
+
+/* ═════════ 遊戲樂園（字典認證遊戲樂園，games.html 內嵌） ═════════ */
+function paneGame(p){
+  const lv=({l1:1,l2:2,l3:3})[LK]||1;
+  p.innerHTML=`<div class="card" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+    <img src="${ECHO.e5||ECHO.e3}" alt="" style="width:64px;border-radius:14px">
+    <div style="flex:1;min-width:220px"><b style="font-size:18px">🎮 遊戲樂園：${esc(LV.nm)}認證字</b>
+    <div class="lead" style="margin:2px 0">用《${esc(LV.zh)}》十章的認證字闖關：十關＋認證大魔王，另有 12 款練習小遊戲。答錯扣 ❤️，過關拿星星；解答都附 SoR 注音積木。</div></div>
+    <a class="btn sm g" href="games.html#l${lv}" target="_blank" rel="noopener">↗ 在新分頁開啟</a></div>
+  <iframe id="gpFrame" src="games.html#l${lv}-embed" title="字典認證遊戲樂園" loading="lazy" style="width:100%;height:1800px;border:0;display:block;border-radius:18px;margin-top:12px;background:#f5f6ee"></iframe>`;
+}
+window.addEventListener("message",e=>{const f=document.getElementById("gpFrame");if(!f||e.source!==f.contentWindow||!e.data||!e.data.gp)return;
+  if(e.data.gp==="h")f.style.height=Math.max(700,Math.ceil(e.data.h))+"px";
+  if(e.data.gp==="y"){const hd=document.querySelector("header");const off=(hd&&getComputedStyle(hd).position!=="static"?hd.getBoundingClientRect().height:0)+12;const top=f.getBoundingClientRect().top+scrollY+e.data.y-off;scrollTo({top:Math.max(0,top),behavior:"smooth"});}});
 
 /* ═════════ 冒險地圖 ═════════ */
 function chStages(c){const s=chS(c),ws=chWords(c);
@@ -1911,7 +1925,7 @@ const TOUR=[
  ["home",".top .seg","右上角可以切換美式或英式英文；旁邊的「中」按鈕，開關中文語音。我會用中文陪你說明喔。","e2"],
  ["home","#reloadBtn","字典認證、一點通是外部連結；重新整理會保留進度；半圓按鈕切換深色模式。想再聽我介紹，按指南針就好！","e3"],
  ["l1/map",".lvsw","進入級別後，上方可以隨時切換初級、中級、高級，三個級別的進度都分開保存。","e5"],
- ["l1/map","nav.tabs","這一排是功能分頁：冒險地圖、一點通句子、閱讀挑戰、探險圖鑑、錯題密室、生活用語、我的、筆記本。","e4"],
+ ["l1/map","nav.tabs","這一排是功能分頁：冒險地圖、一點通句子、閱讀挑戰、探險圖鑑、錯題密室、生活用語、遊戲樂園、我的、筆記本。","e4"],
  ["l1/map","#mdHelp","先選闖關模式：遺跡探索可以慢慢練，限時解鎖挑戰快速提取。點這裡，我幫你說明兩種玩法。","e8"],
  ["l1/map","#mapSeg","這裡切換十道關卡、全中文朗讀、全英文朗讀，還有字典單字大表。","e6"],
  ["l1/map",".mapgrid .zone","每一章依序走完五個階段：故事探索、聲音解密、音形配對、記憶提取、偵探認證，就能拿到徽章！","e9"],
