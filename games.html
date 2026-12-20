@@ -297,10 +297,10 @@ qIntro=function(i){_qIntro3(i);if(i===11){const g=document.createElement('img');
 
 /* ===== 點擊發聲：答對的字、答完後點其他選項、點注音積木 ===== */
 let tapRec=null;
-const isWordBtn=b=>b&&b.matches('.choices button,.drop')&&/^[a-z][a-z' -]*$/i.test(b.textContent.trim())&&!b.closest('.memory');
+const isWordBtn=b=>{if(!b||!b.matches('.choices button,.drop')||b.closest('.memory'))return false;const t=b.textContent.trim().toLowerCase();return !!clipMap[t]||bank().some(x=>x.w===t)};
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(!isWordBtn(b)){tapRec=null;return}const q=!!b.closest('#quest');tapRec={b,q,was:q?!!Q.answered:locked}},true);
 document.addEventListener('click',e=>{const r=tapRec;tapRec=null;if(!r)return;const w=r.b.textContent.trim();
-  if(r.was)speak(w);else if(!r.q&&r.b.classList.contains('hit'))speak(w)});
+  if(r.was)speak(w)});
 const _wordBlk=wordBlk;
 wordBlk=function(word){const box=_wordBlk(word);if(box){box.classList.add('say');box.title='點一下聽發音';box.setAttribute('role','button');box.tabIndex=0;box.onclick=()=>speak(word);box.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();speak(word)}}}return box};
 /* ===== 答對冒星星 ===== */
@@ -316,7 +316,7 @@ function starBurst(node){
   document.body.append(box);setTimeout(()=>box.remove(),1100);
 }
 const baseAnswer=answer;
-answer=function(ok){const was=locked;document.querySelectorAll('.drop').forEach(d=>d.style.animationPlayState='paused');baseAnswer(ok);if(!was&&ok&&Date.now()-hitAt<1500)starBurst(hitBtn)};
+answer=function(ok){const was=locked;document.querySelectorAll('.drop').forEach(d=>d.style.animationPlayState='paused');baseAnswer(ok);if(!was&&ok){if(Date.now()-hitAt<1500)starBurst(hitBtn);if(target&&mode!==0)speak(target.w)}};
 const baseQAnswer=qAnswer;
 qAnswer=function(ok,why){const was=Q.answered;baseQAnswer(ok,why);if(!was&&ok&&Date.now()-hitAt<1500)starBurst(hitBtn)};
 try{drawHome()}catch(e){console.error(e)}
