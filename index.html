@@ -484,6 +484,11 @@ body.touron .pbar{display:none}
 .lvban .cap span{font-size:15px}
 @media(max-width:700px){.lvban{grid-template-columns:1fr}.lvban .cap{padding:12px 14px 14px}.lvban .cap b{font-size:18px}.lvban .cap span{font-size:12px}}
 .chban{max-height:none;max-width:720px;margin:8px auto 12px}.chban img{height:auto;max-height:none;object-fit:contain}
+
+/* 章節選擇列：手機自動換行、不卡字 */
+.seg button{white-space:nowrap}
+#chSeg,#lfCh{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:18px;max-width:100%}
+#chSeg button,#lfCh button{border-radius:999px;min-width:38px;padding:6px 10px;font-size:14px}
 </style>
 </head>
 <body>
