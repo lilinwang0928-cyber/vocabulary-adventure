@@ -504,6 +504,7 @@ body.touron .pbar{display:none}
 .lqo.ok{background:#e4f5e5;border-color:#3f9b4f;color:#1d5a32;box-shadow:0 3px 0 #3f9b4f}.lqo.bad{background:#fde9e1;border-color:#c4473a;color:#8c3418;box-shadow:0 3px 0 #c4473a}
 .lqfb{border-radius:16px;padding:12px 14px;margin-top:6px}.lqfb.ok{background:#e9f6ea}.lqfb.no{background:#fdeee8}
 [data-theme="dark"] .lqfb.ok,[data-theme="dark"] .lqo.ok,[data-theme="dark"] .lqbl.ok{background:#1f3a27;color:#bfe8c8}[data-theme="dark"] .lqfb.no,[data-theme="dark"] .lqo.bad,[data-theme="dark"] .lqbl.bad{background:#3d241d;color:#f4c4b3}
+.lqo.say::after{content:" 🔊";font-size:15px;opacity:.75}.lqo.say.on{outline:3px solid #e0a21f;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -1591,7 +1592,7 @@ function lqQ(){const p=LQ.p,w=LQ.items[LQ.i],[en,zh]=LIFE[LK][w.n],[a,suf,b]=lqB
   $("lqZh").onchange=e=>{LQ.zh=e.target.checked;p.querySelector(".lqzh").classList.toggle("hid",!LQ.zh);};
   p.querySelectorAll(".lqo").forEach(btn=>btn.onclick=()=>lqAns(btn,+btn.dataset.n===w.n));}
 function lqAns(btn,ok){if(LQ.ans)return;LQ.ans=true;const p=LQ.p,w=LQ.items[LQ.i],[en,zh]=LIFE[LK][w.n],last=LQ.i>=LQ.items.length-1;
-  p.querySelectorAll(".lqo").forEach(b=>{b.disabled=true;if(+b.dataset.n===w.n)b.classList.add("ok");});if(!ok)btn.classList.add("bad");
+  p.querySelectorAll(".lqo").forEach(b=>{b.dataset.tw=b.dataset.n;b.classList.add("say");b.title="點一下聽發音";if(+b.dataset.n===w.n)b.classList.add("ok");});if(!ok)btn.classList.add("bad");
   if(ok)LQ.ok++;else{LQ.wrong.push(w);S.room[w.n]=Date.now();save();}
   const bl=p.querySelector(".lqbl");bl.textContent=w.w;bl.classList.add(ok?"ok":"bad");
   $("lqFb").innerHTML=`<div class="lqfb ${ok?"ok":"no"}"><b>${ok?"✅ "+["Great job!","Nice work!","You got it!","Excellent!"][Math.floor(Math.random()*4)]:"❌ 正確答案是 "+esc(w.w)}</b>
