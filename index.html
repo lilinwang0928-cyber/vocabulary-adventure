@@ -1621,7 +1621,7 @@ function cmSave(){try{const {pat,rate,gap,loop,shuf}=CM;localStorage.setItem("vx
 async function cmWake(on){try{if(on&&"wakeLock" in navigator){CM.lock=await navigator.wakeLock.request("screen");}else if(CM.lock){CM.lock.release();CM.lock=null;}}catch(e){}}
 function cmOpen(ns){
   if(!ns.length){toast("沒有可播放的句子");return;}
-  plStop();CM.ns=CM.shuf?shuffle(ns.slice()):ns.slice();CM.i=0;CM.st=0;CM.on=true;CM.paused=false;
+  cmaUnlock();plStop();CM.ns=CM.shuf?shuffle(ns.slice()):ns.slice();CM.i=0;CM.st=0;CM.on=true;CM.paused=false;
   let o=$("cmode");if(!o){o=document.createElement("div");o.id="cmode";document.body.appendChild(o);}
   o.hidden=false;document.body.classList.add("cmon");cmWake(true);cmDraw();cmRun();
   logEv("read",LV.nm+"・生活用語通勤朗讀 "+ns.length+" 句");
@@ -1642,7 +1642,7 @@ function cmDraw(){
       <div class="cmrow"><b>其他</b><button data-tg="loop" class="${CM.loop?"on":""}">🔁 播完重頭</button><button data-tg="shuf" class="${CM.shuf?"on":""}">🔀 隨機順序</button></div>
     </details><p class="cmtip">${S.zh?"":"中文語音目前關閉，中文句會跳過。"}${cmaUse()?"可以關掉螢幕，聲音會繼續播；鎖定畫面也能暫停、換句。":"螢幕會保持亮著。"}騎車、開車請只用聽的，不要看螢幕。</p></div>`;
   $("cmX").onclick=cmClose;
-  $("cmPlay").onclick=()=>{if(CM.paused){CM.paused=false;cmDraw();if(cmaUse()&&CMA.el&&CMA.chunk&&!CMA.dirty){CMA.el.play().catch(()=>{});}else cmRun();}else{CM.paused=true;clearTimeout(CM.timer);stopSpeak();if(CMA.el)CMA.el.pause();cmDraw();}};
+  $("cmPlay").onclick=()=>{if(CM.paused){CM.paused=false;cmDraw();if(cmaUse()&&CMA.el&&CMA.chunk&&!CMA.dirty){CMA.el.play().catch(()=>{});}else{cmaUnlock();cmRun();}}else{CM.paused=true;clearTimeout(CM.timer);stopSpeak();if(CMA.el)CMA.el.pause();cmDraw();}};
   $("cmPrev").onclick=()=>cmJump(-1);$("cmNext").onclick=()=>cmJump(1);
   o.querySelectorAll("[data-pat]").forEach(x=>x.onclick=()=>{CM.pat=x.dataset.pat;CM.st=0;cmSave();cmRestart();});
   o.querySelectorAll("[data-rate]").forEach(x=>x.onclick=()=>{CM.rate=+x.dataset.rate;cmSave();cmRestart();});
@@ -1655,7 +1655,9 @@ function cmDraw(){
 }
 
 /* ═════════ 通勤模式音軌引擎：把幾句接成一條連續音檔，關掉螢幕也能繼續播 ═════════ */
-const CMA={el:null,chunk:null,next:null,dec:new Map(),tok:0,off:false,dirty:true,K:6,SR:24000};
+const CMA={el:null,chunk:null,next:null,dec:new Map(),tok:0,off:false,dirty:true,K:10,SR:24000};
+/* iPhone 只允許「點擊當下」開始播放：一點開通勤模式就先用極短的靜音解鎖播放器，之後換音軌、關螢幕都能續播 */
+function cmaUnlock(){if(!cmaUse())return;try{const a=cmaElem();if(!CMA.sil)CMA.sil=URL.createObjectURL(wavBlob(new Float32Array(2400),CMA.SR));a.src=CMA.sil;const p=a.play();if(p&&p.catch)p.catch(()=>{});}catch(e){}}
 const ZHP={};function zhPack(){const k=LK;if(!ZHP[k])ZHP[k]=fetch("kk/zh_"+k+".json").then(r=>{if(!r.ok)throw 0;return r.json();}).catch(e=>{delete ZHP[k];throw e;});return ZHP[k];}
 function cmaUse(){return !CMA.off&&!!(window.OfflineAudioContext||window.webkitOfflineAudioContext)&&location.protocol!=="file:";}
 function b64ab(b){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer;}
@@ -1687,7 +1689,7 @@ function cmaElem(){if(CMA.el)return CMA.el;const a=document.createElement("audio
   a.addEventListener("pause",()=>{try{navigator.mediaSession.playbackState="paused";}catch(e){}});
   return a;}
 function cmaPlay(c){const a=cmaElem(),old=CMA.chunk;CMA.chunk=c;CMA.next=null;CMA.wait=null;CMA.dirty=false;a.src=c.url;a.playbackRate=CM.rate;try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
-  a.play().catch(()=>{CM.paused=true;cmDraw();});if(old&&old!==c)setTimeout(()=>URL.revokeObjectURL(old.url),3000);cmaSync();cmaPrefetch();}
+  a.play().catch(()=>{CM.paused=true;cmDraw();toast("請按 ▶ 開始播放");});if(old&&old!==c)setTimeout(()=>URL.revokeObjectURL(old.url),3000);cmaSync();cmaPrefetch();}
 async function cmaPrefetch(){const c=CMA.chunk,tok=CMA.tok;if(!c||c.nextI<0)return;try{const nx=await cmaBuild(c.nextI);if(tok!==CMA.tok||CMA.chunk!==c){URL.revokeObjectURL(nx.url);return;}CMA.next=nx;if(CMA.wait===nx.i0)cmaPlay(nx);}catch(e){}}
 async function cmaStart(i){const tok=++CMA.tok;const tip=document.querySelector("#cmode .cmtip");if(tip)tip.dataset.t=tip.textContent,tip.textContent="⏳ 正在準備音軌…";
   try{const c=await cmaBuild(i);if(tok!==CMA.tok||!CM.on||CM.paused){URL.revokeObjectURL(c.url);return;}cmaPlay(c);}
