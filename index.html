@@ -505,6 +505,7 @@ body.touron .pbar{display:none}
 .lqfb{border-radius:16px;padding:12px 14px;margin-top:6px}.lqfb.ok{background:#e9f6ea}.lqfb.no{background:#fdeee8}
 [data-theme="dark"] .lqfb.ok,[data-theme="dark"] .lqo.ok,[data-theme="dark"] .lqbl.ok{background:#1f3a27;color:#bfe8c8}[data-theme="dark"] .lqfb.no,[data-theme="dark"] .lqo.bad,[data-theme="dark"] .lqbl.bad{background:#3d241d;color:#f4c4b3}
 .lqo.say::after{content:" 🔊";font-size:15px;opacity:.75}.lqo.say.on{outline:3px solid #e0a21f;outline-offset:2px}
+#cmode .cmsay{background:rgba(224,162,31,.18);border-radius:12px;box-shadow:0 0 0 2px rgba(224,162,31,.45)}
 </style>
 </head>
 <body>
@@ -1625,7 +1626,7 @@ function cmOpen(ns){
   o.hidden=false;document.body.classList.add("cmon");cmWake(true);cmDraw();cmRun();
   logEv("read",LV.nm+"・生活用語通勤朗讀 "+ns.length+" 句");
 }
-function cmClose(){CM.on=false;clearTimeout(CM.timer);stopSpeak();cmWake(false);const o=$("cmode");if(o)o.hidden=true;document.body.classList.remove("cmon");}
+function cmClose(){cmaStop();CM.on=false;clearTimeout(CM.timer);stopSpeak();cmWake(false);const o=$("cmode");if(o)o.hidden=true;document.body.classList.remove("cmon");}
 function cmDraw(){
   const o=$("cmode");if(!o)return;const n=CM.ns[CM.i],w=WN.get(n),[en,zh]=LIFE[LK][n];const steps=CM_PAT[CM.pat][1];
   o.innerHTML=`<div class="cmin"><div class="cmtop"><span class="cmlv">${LV.ic} ${LV.nm}・生活用語</span><span class="cmct">${CM.i+1} / ${CM.ns.length}</span><button class="cmx" id="cmX" aria-label="關閉通勤模式">✕</button></div>
@@ -1639,9 +1640,9 @@ function cmDraw(){
       <div class="cmrow"><b>語速</b>${[0.75,0.9,1,1.15].map(r=>`<button data-rate="${r}" class="${CM.rate===r?"on":""}">${r}×</button>`).join("")}</div>
       <div class="cmrow"><b>跟讀空檔</b>${[0,2,4,6].map(g=>`<button data-gap="${g}" class="${CM.gap===g?"on":""}">${g?g+" 秒":"不停"}</button>`).join("")}</div>
       <div class="cmrow"><b>其他</b><button data-tg="loop" class="${CM.loop?"on":""}">🔁 播完重頭</button><button data-tg="shuf" class="${CM.shuf?"on":""}">🔀 隨機順序</button></div>
-    </details><p class="cmtip">${S.zh?"":"中文語音目前關閉，中文句會跳過。"}螢幕會保持亮著；騎車、開車請只用聽的，不要看螢幕。</p></div>`;
+    </details><p class="cmtip">${S.zh?"":"中文語音目前關閉，中文句會跳過。"}${cmaUse()?"可以關掉螢幕，聲音會繼續播；鎖定畫面也能暫停、換句。":"螢幕會保持亮著。"}騎車、開車請只用聽的，不要看螢幕。</p></div>`;
   $("cmX").onclick=cmClose;
-  $("cmPlay").onclick=()=>{if(CM.paused){CM.paused=false;cmDraw();cmRun();}else{CM.paused=true;clearTimeout(CM.timer);stopSpeak();cmDraw();}};
+  $("cmPlay").onclick=()=>{if(CM.paused){CM.paused=false;cmDraw();if(cmaUse()&&CMA.el&&CMA.chunk&&!CMA.dirty){CMA.el.play().catch(()=>{});}else cmRun();}else{CM.paused=true;clearTimeout(CM.timer);stopSpeak();if(CMA.el)CMA.el.pause();cmDraw();}};
   $("cmPrev").onclick=()=>cmJump(-1);$("cmNext").onclick=()=>cmJump(1);
   o.querySelectorAll("[data-pat]").forEach(x=>x.onclick=()=>{CM.pat=x.dataset.pat;CM.st=0;cmSave();cmRestart();});
   o.querySelectorAll("[data-rate]").forEach(x=>x.onclick=()=>{CM.rate=+x.dataset.rate;cmSave();cmRestart();});
@@ -1652,11 +1653,58 @@ function cmDraw(){
     navigator.mediaSession.setActionHandler("nexttrack",()=>cmJump(1));navigator.mediaSession.setActionHandler("previoustrack",()=>cmJump(-1));
     navigator.mediaSession.setActionHandler("pause",()=>{if(!CM.paused)$("cmPlay").click();});navigator.mediaSession.setActionHandler("play",()=>{if(CM.paused)$("cmPlay").click();});}catch(e){}}
 }
-function cmRestart(){clearTimeout(CM.timer);stopSpeak();cmDraw();if(!CM.paused)cmRun();}
-function cmJump(d){clearTimeout(CM.timer);stopSpeak();CM.i=(CM.i+d+CM.ns.length)%CM.ns.length;CM.st=0;cmDraw();if(!CM.paused)cmRun();}
+
+/* ═════════ 通勤模式音軌引擎：把幾句接成一條連續音檔，關掉螢幕也能繼續播 ═════════ */
+const CMA={el:null,chunk:null,next:null,dec:new Map(),tok:0,off:false,dirty:true,K:6,SR:24000};
+const ZHP={};function zhPack(){const k=LK;if(!ZHP[k])ZHP[k]=fetch("kk/zh_"+k+".json").then(r=>{if(!r.ok)throw 0;return r.json();}).catch(e=>{delete ZHP[k];throw e;});return ZHP[k];}
+function cmaUse(){return !CMA.off&&!!(window.OfflineAudioContext||window.webkitOfflineAudioContext)&&location.protocol!=="file:";}
+function b64ab(b){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer;}
+function cmaDecode(id,get){if(CMA.dec.has(id))return CMA.dec.get(id);
+  const p=Promise.resolve().then(get).then(b=>{if(!b)return null;const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext,c=new OC(1,1,CMA.SR);
+    return new Promise((res,rej)=>{const r=c.decodeAudioData(b64ab(b),res,rej);if(r&&r.then)r.then(res,rej);});}).then(ab=>ab?ab.getChannelData(0).slice():null).catch(()=>null);
+  CMA.dec.set(id,p);return p;}
+function wavBlob(f,sr){const n=f.length,b=new ArrayBuffer(44+n*2),v=new DataView(b),ws=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};
+  ws(0,"RIFF");v.setUint32(4,36+n*2,true);ws(8,"WAVE");ws(12,"fmt ");v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);ws(36,"data");v.setUint32(40,n*2,true);
+  for(let i=0,o=44;i<n;i++,o+=2){const x=Math.max(-1,Math.min(1,f[i]));v.setInt16(o,x<0?x*32768:x*32767,true);}return new Blob([b],{type:"audio/wav"});}
+async function cmaBuild(i0){const steps=CM_PAT[CM.pat][1],SR=CMA.SR,L=LIFE[LK],segs=[],tl=[];let t=0,i=i0,cnt=0,nextI=-1;
+  const r=CM.rate,pause=Math.round(0.25*SR*r);
+  while(cnt<CMA.K){const n=CM.ns[i],w=WN.get(n),en=L[n][0];
+    for(let st=0;st<steps.length;st++){const s=steps[st];let d=null,sil=0;
+      if(s==="w")d=await cmaDecode(LK+":w"+n,()=>{const c=CLIP&&CLIP[n];return c?c.split(",")[1]:null;});
+      else if(s==="e"){const key=kkKey0(en);d=key?await cmaDecode(LK+":"+S.acc+":"+key,()=>kkPack(key).then(p=>p[key])):null;}
+      else if(s==="z"){if(!S.zh)continue;d=await cmaDecode(LK+":z"+n,()=>zhPack().then(p=>p[n]));}
+      else sil=CM.gap?Math.round(CM.gap*(0.75+en.split(" ").length/14)*SR*r):0;
+      if(s!=="g"&&!d)throw new Error("missing "+s+" "+n);
+      const len=d?d.length:sil;tl.push({t0:t/SR,t1:(t+len)/SR,i,st,s});segs.push(d||len);t+=len;segs.push(pause);t+=pause;}
+    cnt++;i++;if(i>=CM.ns.length){if(!CM.loop){nextI=-1;break;}i=0;}nextI=i;}
+  const f=new Float32Array(t);let o=0;segs.forEach(x=>{if(typeof x==="number")o+=x;else{f.set(x,o);o+=x.length;}});
+  return {i0,nextI,tl,url:URL.createObjectURL(wavBlob(f,SR)),dur:t/SR};}
+function cmaElem(){if(CMA.el)return CMA.el;const a=document.createElement("audio");a.setAttribute("playsinline","");a.preload="auto";a.style.display="none";document.body.appendChild(a);CMA.el=a;
+  a.addEventListener("timeupdate",cmaSync);
+  a.addEventListener("ended",()=>{const c=CMA.chunk;if(!c)return;if(c.nextI<0){CM.paused=true;CM.st=CM_PAT[CM.pat][1].length;cmDraw();toast("全部播完了！");return;}
+    if(CMA.next&&CMA.next.i0===c.nextI)cmaPlay(CMA.next);else{CMA.wait=c.nextI;}});
+  a.addEventListener("play",()=>{try{navigator.mediaSession.playbackState="playing";}catch(e){}});
+  a.addEventListener("pause",()=>{try{navigator.mediaSession.playbackState="paused";}catch(e){}});
+  return a;}
+function cmaPlay(c){const a=cmaElem(),old=CMA.chunk;CMA.chunk=c;CMA.next=null;CMA.wait=null;CMA.dirty=false;a.src=c.url;a.playbackRate=CM.rate;try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
+  a.play().catch(()=>{CM.paused=true;cmDraw();});if(old&&old!==c)setTimeout(()=>URL.revokeObjectURL(old.url),3000);cmaSync();cmaPrefetch();}
+async function cmaPrefetch(){const c=CMA.chunk,tok=CMA.tok;if(!c||c.nextI<0)return;try{const nx=await cmaBuild(c.nextI);if(tok!==CMA.tok||CMA.chunk!==c){URL.revokeObjectURL(nx.url);return;}CMA.next=nx;if(CMA.wait===nx.i0)cmaPlay(nx);}catch(e){}}
+async function cmaStart(i){const tok=++CMA.tok;const tip=document.querySelector("#cmode .cmtip");if(tip)tip.dataset.t=tip.textContent,tip.textContent="⏳ 正在準備音軌…";
+  try{const c=await cmaBuild(i);if(tok!==CMA.tok||!CM.on||CM.paused){URL.revokeObjectURL(c.url);return;}cmaPlay(c);}
+  catch(e){if(tok!==CMA.tok)return;CMA.off=true;cmDraw();cmRun();}}
+function cmaStop(){CMA.tok++;CMA.dirty=true;CMA.next=null;CMA.wait=null;if(CMA.el){try{CMA.el.pause();}catch(e){}}}
+function cmaSync(){const c=CMA.chunk,a=CMA.el;if(!c||!a||!CM.on)return;const ct=a.currentTime;let e=c.tl[0];for(const x of c.tl){if(x.t0<=ct)e=x;else break;}if(!e)return;
+  if(e.i!==CM.i){CM.i=e.i;CM.st=e.st;cmDraw();}else if(e.st!==CM.st){CM.st=e.st;}
+  document.querySelectorAll(".cmstep i").forEach((x,j)=>x.className=j<CM.st?"d":j===CM.st?"on":"");
+  const steps=CM_PAT[CM.pat][1],bar=document.querySelector(".cmbar i");if(bar)bar.style.width=((CM.i+CM.st/steps.length)/CM.ns.length*100).toFixed(1)+"%";
+  const en=$("cmEn"),zh=$("cmZh"),on=ct<e.t1;if(en)en.classList.toggle("cmsay",on&&e.s==="e");if(zh)zh.classList.toggle("cmsay",on&&e.s==="z");
+  const cw=document.querySelector("#cmode .cmw");if(cw)cw.classList.toggle("cmsay",on&&e.s==="w");}
+function cmRestart(){cmaStop();clearTimeout(CM.timer);stopSpeak();cmDraw();if(!CM.paused)cmRun();}
+function cmJump(d){cmaStop();clearTimeout(CM.timer);stopSpeak();CM.i=(CM.i+d+CM.ns.length)%CM.ns.length;CM.st=0;cmDraw();if(!CM.paused)cmRun();}
 function cmRun(){
   if(!CM.on||CM.paused)return;clearTimeout(CM.timer);stopSpeak();const my=SEQ;
   const steps=CM_PAT[CM.pat][1];
+  if(cmaUse()){if(CM.st>=steps.length){CM.st=0;CM.i=(CM.i+1)%CM.ns.length;}cmaStart(CM.i);return;}
   if(CM.st>=steps.length){CM.st=0;CM.i++;if(CM.i>=CM.ns.length){if(!CM.loop){CM.i=CM.ns.length-1;CM.st=steps.length;CM.paused=true;cmDraw();toast("全部播完了！");return;}CM.i=0;}cmDraw();}
   const n=CM.ns[CM.i],w=WN.get(n),s=steps[CM.st];
   document.querySelectorAll(".cmstep i").forEach((x,j)=>x.className=j<CM.st?"d":j===CM.st?"on":"");
