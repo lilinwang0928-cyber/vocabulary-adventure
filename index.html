@@ -654,7 +654,7 @@ function pickV(lang){
 const enLang=()=>S.acc==="GB"?"en-GB":"en-US";
 let KEEP=null, SEQ=0, HOLD=[];
 let CLIPP=null;
-function stopSpeak(){SEQ++;if(typeof PL!=="undefined"&&PL.on&&!PL._int&&!PL.paused){PL.paused=true;setTimeout(plDraw,0);}try{speechSynthesis.cancel();}catch(e){}try{if(CLIPP){CLIPP.pause();CLIPP=null;}}catch(e){}document.querySelectorAll(".kw.on,.kc.on").forEach(e=>e.classList.remove("on"));clearInterval(KEEP);KEEP=null;document.querySelectorAll(".reading").forEach(e=>e.classList.remove("reading"));}
+function stopSpeak(){SEQ++;if(typeof TRK!=="undefined"&&TRK.on&&!TRK._int&&!PL._int)trkStop();if(typeof PL!=="undefined"&&PL.on&&!PL._int&&!PL.paused){PL.paused=true;setTimeout(plDraw,0);}try{speechSynthesis.cancel();}catch(e){}try{if(CLIPP){CLIPP.pause();CLIPP=null;}}catch(e){}document.querySelectorAll(".kw.on,.kc.on").forEach(e=>e.classList.remove("on"));clearInterval(KEEP);KEEP=null;document.querySelectorAll(".reading").forEach(e=>e.classList.remove("reading"));}
 /* ═════════ Kokoro AI 語音（預先生成的例句、生活用語音檔） ═════════ */
 let KKMAP=null,KKFAIL=false,KKSKIP=null;
 const kkNz=t=>String(t||"").replace(/\s+/g," ").trim();
@@ -840,7 +840,51 @@ function plPlay(){
   readKara(k,(it.r||1)*PL.rate*(k.dataset.l==="zh"?1.05:0.92),()=>{if(my!==SEQ)return;it.el.classList.remove("reading");PL.i++;setTimeout(()=>{if(my===SEQ)plPlay();},220);},true);
   plDraw();
 }
-function plStop(){PL._int=true;stopSpeak();PL._int=false;PL.on=false;PL.paused=false;plDraw();}
+
+/* ═════════ 全文朗讀音軌引擎：多段朗讀接成連續音檔，關螢幕也能續播（共用通勤模式的解碼與 WAV 工具） ═════════ */
+const TRK={on:false,items:[],el:null,chunk:null,next:null,tok:0,off:false,K:8,wait:null,dirty:true,_int:false};
+const ZSP={};function zsPack(){const k=LK;if(!ZSP[k])ZSP[k]=fetch("kk/zhs_"+k+".json").then(r=>{if(!r.ok)throw 0;return r.json();}).catch(e=>{delete ZSP[k];throw e;});return ZSP[k];}
+function trkKara(it){return it.el.classList.contains("kara")?it.el:it.el.querySelector(".kara");}
+async function trkItemAudio(it){const k=trkKara(it);if(!k)return null;const l=k.dataset.l||"en",text=k.dataset.t;
+  if(l==="zh"){if(!S.zh)return null;const lf=it.el.closest('[id^="lf"]'),n=lf&&/^lf\d+$/.test(lf.id)?lf.id.slice(2):null;
+    if(n&&LIFE[LK]&&LIFE[LK][n]&&it.el.classList.contains("lfzh")){const d=await cmaDecode(LK+":z"+n,()=>zhPack().then(p=>p[n]));if(!d)throw new Error("zh "+n);return [d];}
+    const h=kkH(kkNz(text)),d=await cmaDecode(LK+":zs"+h,()=>zsPack().then(p=>p[h]));if(!d)throw new Error("zhs "+h);return [d];}
+  const key=kkKey(text);if(key){const d=await cmaDecode(LK+":"+S.acc+":"+key,()=>kkPack(key).then(p=>p[key]));if(!d)throw new Error("en");return [d];}
+  const cks=chunksOf(text,"en"),out=[];for(const c of cks){const kk=kkKey(text.slice(c.s,c.e));if(!kk)throw new Error("chunk");const d=await cmaDecode(LK+":"+S.acc+":"+kk,()=>kkPack(kk).then(p=>p[kk]));if(!d)throw new Error("chunk");out.push(d,Math.round(0.12*CMA.SR));}return out;}
+async function trkBuild(i0){const SR=CMA.SR,segs=[],tl=[];let t=0,i=i0;const gap=Math.round(0.35*SR);
+  while(i<TRK.items.length&&i-i0<40&&(i-i0<3||t<75*SR)){const parts=await trkItemAudio(TRK.items[i]);const t0=t;
+    if(parts)parts.forEach(x=>{segs.push(x);t+=typeof x==="number"?x:x.length;});
+    tl.push({t0:t0/SR,t1:t/SR,i});if(parts){segs.push(gap);t+=gap;}i++;}
+  if(!t){segs.push(SR/10);t=SR/10;}
+  const f=new Float32Array(t);let o=0;segs.forEach(x=>{if(typeof x==="number")o+=x;else{f.set(x,o);o+=x.length;}});
+  return {i0,nextI:i<TRK.items.length?i:-1,tl,url:URL.createObjectURL(wavBlob(f,SR)),dur:t/SR};}
+function trkRate(){const k=TRK.items[0]&&trkKara(TRK.items[0]);return PL.rate*((k&&k.dataset.l==="zh")?1:0.92);}
+function trkElem(){if(TRK.el)return TRK.el;const a=document.createElement("audio");a.setAttribute("playsinline","");a.preload="auto";a.style.display="none";document.body.appendChild(a);TRK.el=a;
+  a.addEventListener("timeupdate",trkSync);
+  a.addEventListener("ended",()=>{const c=TRK.chunk;if(!c||!TRK.on)return;if(c.nextI<0){trkStop();toast("朗讀完畢！");return;}if(TRK.next&&TRK.next.i0===c.nextI)trkPlay(TRK.next);else TRK.wait=c.nextI;});
+  a.addEventListener("play",()=>{if(!TRK.on)return;PL.paused=false;plDraw();try{navigator.mediaSession.playbackState="playing";}catch(e){}});
+  a.addEventListener("pause",()=>{if(!TRK.on||a.ended)return;PL.paused=true;plDraw();try{navigator.mediaSession.playbackState="paused";}catch(e){}});
+  return a;}
+function trkPlay(c){const a=trkElem(),old=TRK.chunk;TRK.chunk=c;TRK.next=null;TRK.wait=null;TRK.dirty=false;a.src=c.url;a.playbackRate=trkRate();try{a.preservesPitch=true;a.webkitPreservesPitch=true;}catch(e){}
+  a.play().catch(()=>{PL.paused=true;plDraw();toast("請按 ▶ 開始播放");});if(old&&old!==c)setTimeout(()=>URL.revokeObjectURL(old.url),3000);trkSync();trkPrefetch();}
+async function trkPrefetch(){const c=TRK.chunk,tok=TRK.tok;if(!c||c.nextI<0)return;try{const nx=await trkBuild(c.nextI);if(tok!==TRK.tok||TRK.chunk!==c){URL.revokeObjectURL(nx.url);return;}TRK.next=nx;if(TRK.wait===nx.i0)trkPlay(nx);}catch(e){}}
+function trkSync(){const c=TRK.chunk,a=TRK.el;if(!c||!a||!TRK.on)return;const ct=a.currentTime;let e=c.tl[0];for(const x of c.tl){if(x.t0<=ct)e=x;else break;}if(!e)return;
+  if(e.i!==PL.i||!TRK.items[e.i].el.classList.contains("reading")){PL.i=e.i;document.querySelectorAll(".reading").forEach(x=>x.classList.remove("reading"));const el=TRK.items[e.i].el;el.classList.add("reading");
+    if(!document.hidden)try{el.scrollIntoView({block:"center",behavior:"smooth"});}catch(err){}plDraw();
+    if("mediaSession" in navigator){try{navigator.mediaSession.metadata=new MediaMetadata({title:PL.label+"　"+(e.i+1)+" / "+TRK.items.length,artist:LV.nm,album:"SoR 字典認證・冒險故事三部曲"});}catch(err){}}}}
+function trkUnlock(){try{const a=trkElem();if(!CMA.sil)CMA.sil=URL.createObjectURL(wavBlob(new Float32Array(2400),CMA.SR));a.src=CMA.sil;const p=a.play();if(p&&p.catch)p.catch(()=>{});}catch(e){}}
+async function trkStart(i){const tok=++TRK.tok;try{const c=await trkBuild(i);if(tok!==TRK.tok||!TRK.on){URL.revokeObjectURL(c.url);return;}trkPlay(c);}
+  catch(e){if(tok!==TRK.tok)return;TRK.off=true;const it=TRK.items,lab=PL.label,r=PL.rate;trkStop();readList(it.slice(i),null,lab,r);}}
+function trkStop(){TRK.tok++;TRK.dirty=true;TRK.next=null;TRK.wait=null;const was=TRK.on;TRK.on=false;if(TRK.el){try{TRK.el.pause();}catch(e){}}document.querySelectorAll(".reading").forEach(x=>x.classList.remove("reading"));if(was){PL.on=false;PL.paused=false;plDraw();}}
+function trkGo(i){if(!TRK.on)return;TRK.tok++;TRK.next=null;TRK.wait=null;if(TRK.el)TRK.el.pause();PL.i=Math.max(0,Math.min(TRK.items.length-1,i));PL.paused=false;plDraw();trkStart(PL.i);}
+/* 多段朗讀（全文、整章、生活用語連播）：能接成音軌就用音軌，否則用原本的逐段朗讀 */
+function trkRead(items,done,label,rate){
+  if(TRK.off||!cmaUse()||!items.length){readList(items,done,label,rate);return;}
+  TRK._int=true;stopSpeak();TRK._int=false;trkStop();trkUnlock();
+  TRK.on=true;TRK.items=items;PL.items=items;PL.i=0;PL.done=null;PL.label=label||"朗讀中";PL.on=true;PL.paused=false;if(rate)PL.rate=rate;plDraw();
+  if("mediaSession" in navigator){try{const ms=navigator.mediaSession;ms.setActionHandler("play",()=>TRK.el&&TRK.el.play());ms.setActionHandler("pause",()=>TRK.el&&TRK.el.pause());ms.setActionHandler("nexttrack",()=>trkGo(PL.i+1));ms.setActionHandler("previoustrack",()=>trkGo(PL.i-1));}catch(e){}}
+  trkStart(0);}
+function plStop(){if(TRK.on){trkStop();return;}PL._int=true;stopSpeak();PL._int=false;PL.on=false;PL.paused=false;plDraw();}
 function plDraw(){
   let b=$("pbar");if(!b)return;
   b.classList.toggle("on",PL.on);document.body.classList.toggle("haspbar",PL.on);
@@ -851,11 +895,11 @@ function plDraw(){
   document.querySelectorAll("#pbRate [data-r]").forEach(x=>x.classList.toggle("on",+x.dataset.r===PL.rate));
 }
 function plBind(){
-  $("pbPlay").onclick=()=>{if(PL.paused){plPlay();}else{PL._int=true;stopSpeak();PL._int=false;PL.paused=true;plDraw();}};
+  $("pbPlay").onclick=()=>{if(TRK.on){if(TRK.el.paused){if(TRK.dirty)trkStart(PL.i);else TRK.el.play().catch(()=>{});}else TRK.el.pause();return;}if(PL.paused){plPlay();}else{PL._int=true;stopSpeak();PL._int=false;PL.paused=true;plDraw();}};
   $("pbStop").onclick=plStop;
-  $("pbPrev").onclick=()=>{PL.i=Math.max(0,PL.i-1);plPlay();};
-  $("pbNext").onclick=()=>{PL.i=Math.min(PL.items.length-1,PL.i+1);plPlay();};
-  document.querySelectorAll("#pbRate [data-r]").forEach(x=>x.onclick=()=>{PL.rate=+x.dataset.r;if(!PL.paused)plPlay();else plDraw();});
+  $("pbPrev").onclick=()=>{if(TRK.on){trkGo(PL.i-1);return;}PL.i=Math.max(0,PL.i-1);plPlay();};
+  $("pbNext").onclick=()=>{if(TRK.on){trkGo(PL.i+1);return;}PL.i=Math.min(PL.items.length-1,PL.i+1);plPlay();};
+  document.querySelectorAll("#pbRate [data-r]").forEach(x=>x.onclick=()=>{PL.rate=+x.dataset.r;if(TRK.on){if(TRK.el)TRK.el.playbackRate=trkRate();plDraw();return;}if(!PL.paused)plPlay();else plDraw();});
 }
 function playKara(k,rate,label){readList([{el:k}],null,label||"念句子",rate||1);}
 
@@ -1118,7 +1162,7 @@ function paneMap(p){
     const items=from=>{const all=[];let on=false;[...$("allStory").children].forEach(el=>{if(el.dataset.chh){on=+el.dataset.chh>=from;return;}if(!on)return;
       if(zh?el.dataset.zh:el.dataset.en)all.push({el});});return all;};
     const lab=zh?"全中文朗讀":"全英文朗讀";
-    const go_=(from,r)=>{if(zh&&!S.zh){toast("請先打開上方的「中文語音」");return;}readList(items(from),null,lab,r);logEv("read",lab+(from>1?"（從第 "+from+" 章）":""));};
+    const go_=(from,r)=>{if(zh&&!S.zh){toast("請先打開上方的「中文語音」");return;}trkRead(items(from),null,lab,r);logEv("read",lab+(from>1?"（從第 "+from+" 章）":""));};
     $("allGo").onclick=()=>go_(1,1);
     if(!zh)$("allSlow").onclick=()=>go_(1,0.75);
     $("allStop").onclick=plStop;
@@ -1176,9 +1220,9 @@ function stepStory(box,c){
   <div class="row mt2"><button class="btn p" id="s1done">${s.s1?"✓ 已讀完，前往第二階段 →":"我讀完了，前往第二階段 →"}</button></div>`;
   box.querySelectorAll("[data-say]").forEach(b=>b.onclick=e=>{e.stopPropagation();sayWord(WN.get(+b.dataset.say),0.8);});
   $("rdStop").onclick=plStop;
-  $("rdZh").onclick=()=>{if(!S.zh){toast("請先打開上方的「中文語音」");return;}readList(storyItems($("zhStory"),"p[data-zh]"),null,"第 "+c+" 章・中文故事",1);logEv("read","第 "+c+" 章中文故事朗讀");};
-  $("rdEn").onclick=()=>{readList(storyItems($("enStory")),null,"Chapter "+c+"・English",1);logEv("read","Chapter "+c+" 英文故事朗讀");};
-  $("rdEnS").onclick=()=>readList(storyItems($("enStory")),null,"Chapter "+c+"・English（慢速）",0.75);
+  $("rdZh").onclick=()=>{if(!S.zh){toast("請先打開上方的「中文語音」");return;}trkRead(storyItems($("zhStory"),"p[data-zh]"),null,"第 "+c+" 章・中文故事",1);logEv("read","第 "+c+" 章中文故事朗讀");};
+  $("rdEn").onclick=()=>{trkRead(storyItems($("enStory")),null,"Chapter "+c+"・English",1);logEv("read","Chapter "+c+" 英文故事朗讀");};
+  $("rdEnS").onclick=()=>trkRead(storyItems($("enStory")),null,"Chapter "+c+"・English（慢速）",0.75);
   $("s1done").onclick=()=>{if(!s.s1){logEv("story","完成第 "+c+" 章故事探索");echoPop("start");}s.s1=true;save();STEP=2;paneChapter($("pane"));window.scrollTo({top:0,behavior:"smooth"});};
 }
 
@@ -1564,9 +1608,9 @@ function paneLife(p){
   p.querySelectorAll(".lfshow").forEach(b=>b.onclick=()=>{b.parentNode.querySelectorAll(".hid").forEach(e=>e.classList.remove("hid"));b.remove();});
   const lab=LV.nm+"・生活用語"+(LIFE_CH?"・第 "+LIFE_CH+" 章":"");
   const items=sel=>[...p.querySelectorAll(".lf")].flatMap(f=>sel.map(s=>({el:f.querySelector(s)})));
-  $("lfAll").onclick=()=>{readList(items(LIFE_MODE==="zh2en"?[".lfzh",".lfen"]:[".lfen",".lfzh"]),null,lab,1);logEv("read",lab+" 連續播放");};
-  $("lfEn").onclick=()=>{readList(items([".lfen"]),null,lab+"（英文）",1);logEv("read",lab+" 英文");};
-  $("lfZh").onclick=()=>{if(!S.zh){toast("請先打開上方的「中文語音」");return;}readList(items([".lfzh"]),null,lab+"（中文）",1);};
+  $("lfAll").onclick=()=>{trkRead(items(LIFE_MODE==="zh2en"?[".lfzh",".lfen"]:[".lfen",".lfzh"]),null,lab,1);logEv("read",lab+" 連續播放");};
+  $("lfEn").onclick=()=>{trkRead(items([".lfen"]),null,lab+"（英文）",1);logEv("read",lab+" 英文");};
+  $("lfZh").onclick=()=>{if(!S.zh){toast("請先打開上方的「中文語音」");return;}trkRead(items([".lfzh"]),null,lab+"（中文）",1);};
   $("lfStop").onclick=plStop;
   $("lfCm").onclick=()=>cmOpen(list.map(w=>w.n));
   $("lfQz").onclick=()=>{plStop();lqStart(p);};
@@ -1806,7 +1850,7 @@ function paneGuide(p){
     <p><b>單字積木從哪裡來？</b>${W.length} 個單字的積木逐字取自 SoR 拼讀字典「${LV.nm}」認證試題（與單字認證練功房同一份代碼），也就是孩子錄認證影片時要唸的那一組。</p>
     <p><b>句子積木從哪裡來？</b>每個單字配一個故事句，${W.length} 句逐句送進蕭博士「英文口說一點通」（sor-tone.web.app v1.4.13）取得積木、KK 與整句語調，原樣保存。一點通裡同一個字的積木可能和認證試題不同（例如初級的 cork：試題寫 ㄛ＋ㄦ 兩塊，一點通是 71 一塊合併積木；rank 的 r 一點通是 81）——這是兩套工具的寫法差異，單字練習依認證試題，句子依一點通。</p>
     <p><b>拼法對位</b>（第三、四關）依認證試題的每一塊聲音切分字母，不發音的字母併入相鄰的拼法（如 phr|a|se、th|u|mb、dr|ough|t）。中級有一個字母對兩塊積木的情形（如 tox<b>i</b>c 的 x＝ㄎㄙ兩塊），第三關會把同一個拼法的積木並排成一組。</p>
-    <p><b>語音</b>：英文用瀏覽器內建語音，美式為主、英式可切換；中文用臺灣華語語音。按上方「🤖 AI 語音」可改用 Kokoro AI 預先生成的英文語音（每個單字的例句與生活用語，美式 Heart、英式 Emma），跟讀錄音的「示範」也會用同一個聲音；故事全文朗讀仍用瀏覽器語音。AI 語音檔要在網頁版開啟才聽得到，下載的單一檔案會自動改回瀏覽器語音。句子提供四段語速（逐字、75%、100%、120%）與錄音比較，不打分數。</p>
+    <p><b>語音</b>：英文用瀏覽器內建語音，美式為主、英式可切換；中文用臺灣華語語音。按上方「🤖 AI 語音」可改用 Kokoro AI 預先生成的英文語音（每個單字的例句與生活用語，美式 Heart、英式 Emma），跟讀錄音的「示範」也會用同一個聲音。全文朗讀、整章故事朗讀、生活用語連播與通勤朗讀，會把聲音接成連續音軌（英文用 AI 語音、中文用 AI 中文女聲），手機關掉螢幕也能繼續播。AI 語音檔要在網頁版開啟才聽得到，下載的單一檔案會自動改回瀏覽器語音。句子提供四段語速（逐字、75%、100%、120%）與錄音比較，不打分數。</p>
     <p><b>限制</b>：瀏覽器語音因裝置而異，個別字的念法可能和真人示範不同；學習進度存在這台裝置的瀏覽器裡。</p></details>`;
 }
 
