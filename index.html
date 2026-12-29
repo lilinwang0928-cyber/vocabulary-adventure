@@ -506,6 +506,9 @@ body.touron .pbar{display:none}
 [data-theme="dark"] .lqfb.ok,[data-theme="dark"] .lqo.ok,[data-theme="dark"] .lqbl.ok{background:#1f3a27;color:#bfe8c8}[data-theme="dark"] .lqfb.no,[data-theme="dark"] .lqo.bad,[data-theme="dark"] .lqbl.bad{background:#3d241d;color:#f4c4b3}
 .lqo.say::after{content:" 🔊";font-size:15px;opacity:.75}.lqo.say.on{outline:3px solid #e0a21f;outline-offset:2px}
 #cmode .cmsay{background:rgba(224,162,31,.18);border-radius:12px;box-shadow:0 0 0 2px rgba(224,162,31,.45)}
+.locktip{margin:8px 0 0;padding:8px 12px;border-radius:12px;background:rgba(224,162,31,.12);border:1px dashed rgba(224,162,31,.55);font-size:14px;line-height:1.5}
+.pb-loop{display:inline-flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap;cursor:pointer;padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.12)}
+.pb-loop input{width:16px;height:16px;margin:0}
 </style>
 </head>
 <body>
@@ -587,6 +590,7 @@ body.touron .pbar{display:none}
   <span class="pb-ic">🔊</span><span class="pb-lab" id="pbLab">朗讀中</span>
   <button id="pbPrev" title="上一段">⏮</button><button id="pbPlay" class="pb-main" title="暫停">⏸</button><button id="pbNext" title="下一段">⏭</button><button id="pbStop" title="停止">⏹</button>
   <span class="pb-rate" id="pbRate"><button data-r="0.75">0.75×</button><button data-r="0.9">0.9×</button><button data-r="1">1×</button><button data-r="1.15">1.15×</button></span>
+  <label class="pb-loop" title="播完從頭再播"><input type="checkbox" id="pbLoop"> 🔁 循環播放</label>
 </div>
 <div class="epop" id="epop" role="status"></div>
 <div class="foot">SoR 字典認證・冒險故事三部曲 · 單字積木取自 SoR 拼讀字典認證試題；句子積木取自蕭博士「英文口說一點通」（sor-tone.web.app v1.4.13）查詢結果。<br>SoR 專利注音積木 · <a href="https://www.milinguall.com/" target="_blank" rel="noopener">SoR 官網</a> · <a href="https://www.milinguall.com/sor-cert/dictionary" target="_blank" rel="noopener">字典認證報名</a></div>
@@ -832,7 +836,7 @@ function readList(items,done,label,rate){
 function plPlay(){
   PL._int=true;stopSpeak();PL._int=false;const my=SEQ;PL.paused=false;plDraw();
   document.querySelectorAll(".reading").forEach(e=>e.classList.remove("reading"));
-  if(PL.i>=PL.items.length){PL.on=false;plDraw();if(PL.done)PL.done();return;}
+  if(PL.i>=PL.items.length&&S.loopRead&&PL.items.length){PL.i=0;}if(PL.i>=PL.items.length){PL.on=false;plDraw();if(PL.done)PL.done();return;}
   const it=PL.items[PL.i];const k=it.el.classList.contains("kara")?it.el:it.el.querySelector(".kara");
   if(!k){PL.i++;plPlay();return;}
   if(k.dataset.l==="zh"&&!S.zh){PL.i++;plPlay();return;}
@@ -857,11 +861,11 @@ async function trkBuild(i0){const SR=CMA.SR,segs=[],tl=[];let t=0,i=i0;const gap
     tl.push({t0:t0/SR,t1:t/SR,i});if(parts){segs.push(gap);t+=gap;}i++;}
   if(!t){segs.push(SR/10);t=SR/10;}
   const f=new Float32Array(t);let o=0;segs.forEach(x=>{if(typeof x==="number")o+=x;else{f.set(x,o);o+=x.length;}});
-  return {i0,nextI:i<TRK.items.length?i:-1,tl,url:URL.createObjectURL(wavBlob(f,SR)),dur:t/SR};}
+  const wrap=i>=TRK.items.length&&!!S.loopRead;return {i0,nextI:i<TRK.items.length?i:(wrap?0:-1),wrap,tl,url:URL.createObjectURL(wavBlob(f,SR)),dur:t/SR};}
 function trkRate(){const k=TRK.items[0]&&trkKara(TRK.items[0]);return PL.rate*((k&&k.dataset.l==="zh")?1:0.92);}
 function trkElem(){if(TRK.el)return TRK.el;const a=document.createElement("audio");a.setAttribute("playsinline","");a.preload="auto";a.style.display="none";document.body.appendChild(a);TRK.el=a;
   a.addEventListener("timeupdate",trkSync);
-  a.addEventListener("ended",()=>{const c=TRK.chunk;if(!c||!TRK.on)return;if(c.nextI<0){trkStop();toast("朗讀完畢！");return;}if(TRK.next&&TRK.next.i0===c.nextI)trkPlay(TRK.next);else TRK.wait=c.nextI;});
+  a.addEventListener("ended",()=>{const c=TRK.chunk;if(!c||!TRK.on)return;if(c.nextI<0||(c.wrap&&!S.loopRead)){trkStop();toast("朗讀完畢！");return;}if(TRK.next&&TRK.next.i0===c.nextI)trkPlay(TRK.next);else TRK.wait=c.nextI;});
   a.addEventListener("play",()=>{if(!TRK.on)return;PL.paused=false;plDraw();try{navigator.mediaSession.playbackState="playing";}catch(e){}});
   a.addEventListener("pause",()=>{if(!TRK.on||a.ended)return;PL.paused=true;plDraw();try{navigator.mediaSession.playbackState="paused";}catch(e){}});
   return a;}
@@ -897,6 +901,7 @@ function plDraw(){
 function plBind(){
   $("pbPlay").onclick=()=>{if(TRK.on){if(TRK.el.paused){if(TRK.dirty)trkStart(PL.i);else TRK.el.play().catch(()=>{});}else TRK.el.pause();return;}if(PL.paused){plPlay();}else{PL._int=true;stopSpeak();PL._int=false;PL.paused=true;plDraw();}};
   $("pbStop").onclick=plStop;
+  {const lp=$("pbLoop");if(lp){lp.checked=!!S.loopRead;lp.onchange=()=>{S.loopRead=lp.checked;save();const c=TRK.on&&TRK.chunk;if(c&&S.loopRead&&c.nextI<0){c.nextI=0;c.wrap=true;trkPrefetch();}toast(S.loopRead?"🔁 循環播放：播完會從頭再播":"循環播放已關閉");};}}
   $("pbPrev").onclick=()=>{if(TRK.on){trkGo(PL.i-1);return;}PL.i=Math.max(0,PL.i-1);plPlay();};
   $("pbNext").onclick=()=>{if(TRK.on){trkGo(PL.i+1);return;}PL.i=Math.min(PL.items.length-1,PL.i+1);plPlay();};
   document.querySelectorAll("#pbRate [data-r]").forEach(x=>x.onclick=()=>{PL.rate=+x.dataset.r;if(TRK.on){if(TRK.el)TRK.el.playbackRate=trkRate();plDraw();return;}if(!PL.paused)plPlay();else plDraw();});
@@ -1156,7 +1161,7 @@ function paneMap(p){
   }else if(MAPV==="zh"||MAPV==="en"){
     const zh=MAPV==="zh";
     mb.innerHTML=`<div class="card"><div class="row" style="justify-content:space-between"><div><b style="font-size:18px">${esc(zh?LV.zh:LV.en)}</b><div class="lead" style="margin:2px 0">${zh?"全中文朗讀：只念中文，標色的英文目標字點了才念。":"全英文朗讀：念到的字會亮起，點任何一個字都能聽。"}</div></div>
-      <div class="row"><button class="btn p" id="allGo">▶ 從頭朗讀全文</button>${zh?"":'<button class="btn" id="allSlow">🐢 慢速</button>'}<button class="btn g" id="allStop">⏹ 停止</button></div></div>
+      <div class="row"><button class="btn p" id="allGo">▶ 從頭朗讀全文</button>${zh?"":'<button class="btn" id="allSlow">🐢 慢速</button>'}<button class="btn g" id="allStop">⏹ 停止</button></div></div><p class="locktip">🔒 鎖屏也可聽：先按播放，聽到聲音後再鎖定螢幕。想反覆聽，請勾選「循環播放」。（「循環播放」在下方播放列）</p>
       <div class="story${zh?"":" en"}" id="allStory">${CH.map(ch=>`<h3 class="mt2" data-chh="${ch.no}">Chapter ${pad(ch.no)}｜${esc(zh?ch.zh:ch.en)} <button class="btn sm g" data-from="${ch.no}">▶ 從這章念</button></h3>`+(zh?ch.zp.map(zhPara):ch.ep.map(enPara)).join("")).join("")}
       <p class="en" style="text-align:center;font-weight:800;margin-top:20px">THE END</p></div></div>`;
     const items=from=>{const all=[];let on=false;[...$("allStory").children].forEach(el=>{if(el.dataset.chh){on=+el.dataset.chh>=from;return;}if(!on)return;
@@ -1595,7 +1600,7 @@ function paneLife(p){
     <p class="lead" style="margin-bottom:8px">每個認證單字配一句日常生活會用到的中英雙語短句。英文唸到哪個字就亮哪個字，點英文任一字可單獨聽；底色加粗、顏色跟著本級主色（初級藍綠、中級番茄紅、高級西瓜綠）的就是目標字，點它會播字典認證學習單的真人發音。</p>
     <div class="row"><span class="seg" id="lfCh"><button data-c="0" class="${LIFE_CH?"":"on"}">全部</button>${CH.map(c=>`<button data-c="${c.no}" class="${LIFE_CH===c.no?"on":""}">${c.no}</button>`).join("")}</span></div>
     <div class="row mt"><span class="seg" id="lfMode">${[["both","中英對照"],["en2zh","看英說中"],["zh2en","看中說英"]].map(([k,t])=>`<button data-m="${k}" class="${LIFE_MODE===k?"on":""}">${t}</button>`).join("")}</span></div>
-    <div class="row mt"><button class="btn p" id="lfAll">🔊 連續播放（${LIFE_MODE==="zh2en"?"中→英":"英→中"}）</button><button class="btn" id="lfEn">🔊 只播英文</button><button class="btn" id="lfZh">🀄 只播中文</button><button class="btn g" id="lfStop">⏹ 停止</button><button class="btn a cmbtn" id="lfCm">🚗 通勤朗讀模式</button></div><div class="row mt"><button class="btn p lqbtn" id="lfQz">📝 克漏字測驗（隨機 20 題）</button>${(S.L[LK]&&S.L[LK].lfq&&S.L[LK].lfq.best)?`<span class="pill">最佳 ${S.L[LK].lfq.best} / 20</span>`:""}</div></div>
+    <div class="row mt"><button class="btn p" id="lfAll">🔊 連續播放（${LIFE_MODE==="zh2en"?"中→英":"英→中"}）</button><button class="btn" id="lfEn">🔊 只播英文</button><button class="btn" id="lfZh">🀄 只播中文</button><button class="btn g" id="lfStop">⏹ 停止</button><button class="btn a cmbtn" id="lfCm">🚗 通勤朗讀模式</button></div><p class="locktip">🔒 鎖屏也可聽：先按播放，聽到聲音後再鎖定螢幕。想反覆聽，請勾選「循環播放」。（連續播放的「循環播放」在下方播放列；通勤模式在「⚙️ 播放設定」裡）</p><div class="row mt"><button class="btn p lqbtn" id="lfQz">📝 克漏字測驗（隨機 20 題）</button>${(S.L[LK]&&S.L[LK].lfq&&S.L[LK].lfq.best)?`<span class="pill">最佳 ${S.L[LK].lfq.best} / 20</span>`:""}</div></div>
   <div class="mt lifelist">${list.map(w=>{const [en,zh]=L[w.n];return `<div class="lf" id="lf${w.n}"><div class="lfh"><span class="num">#${pad(w.n)}</span><button class="tw lfw" data-tw="${w.n}">${esc(w.w)}</button><span class="pos">${esc(w.pos||"")} ${esc(w.gl||"")}</span><span class="sp"></span><button class="btn sm" data-le="${w.n}">🔊 英</button><button class="btn sm" data-ls="${w.n}">🐢 慢</button><button class="btn sm" data-lz="${w.n}">🀄 中</button></div>
     <div class="lfen en${hideEn?" hid":""}" data-en="1">${karaHTML(en,w.w)}</div><div class="lfzh${hideZh?" hid":""}" data-zh="1">${zhKara(zh)}</div>
     ${hideEn||hideZh?`<button class="btn sm g lfshow">👀 顯示答案</button>`:""}${recHTML("L"+w.n,"生活用語跟讀")}</div>`;}).join("")}</div>`;
@@ -1683,8 +1688,8 @@ function cmDraw(){
       <div class="cmrow"><b>順序</b>${Object.entries(CM_PAT).map(([k,v])=>`<button data-pat="${k}" class="${CM.pat===k?"on":""}">${v[0]}</button>`).join("")}</div>
       <div class="cmrow"><b>語速</b>${[0.75,0.9,1,1.15].map(r=>`<button data-rate="${r}" class="${CM.rate===r?"on":""}">${r}×</button>`).join("")}</div>
       <div class="cmrow"><b>跟讀空檔</b>${[0,2,4,6].map(g=>`<button data-gap="${g}" class="${CM.gap===g?"on":""}">${g?g+" 秒":"不停"}</button>`).join("")}</div>
-      <div class="cmrow"><b>其他</b><button data-tg="loop" class="${CM.loop?"on":""}">🔁 播完重頭</button><button data-tg="shuf" class="${CM.shuf?"on":""}">🔀 隨機順序</button></div>
-    </details><p class="cmtip">${S.zh?"":"中文語音目前關閉，中文句會跳過。"}${cmaUse()?"可以關掉螢幕，聲音會繼續播；鎖定畫面也能暫停、換句。":"螢幕會保持亮著。"}騎車、開車請只用聽的，不要看螢幕。</p></div>`;
+      <div class="cmrow"><b>其他</b><button data-tg="loop" class="${CM.loop?"on":""}">🔁 循環播放</button><button data-tg="shuf" class="${CM.shuf?"on":""}">🔀 隨機順序</button></div>
+    </details><p class="cmtip">${S.zh?"":"中文語音目前關閉，中文句會跳過。"}${cmaUse()?"🔒 鎖屏也可聽：先按播放，聽到聲音後再鎖定螢幕。想反覆聽，請開啟「🔁 循環播放」。鎖定畫面也能暫停、換句。":"螢幕會保持亮著。"}騎車、開車請只用聽的，不要看螢幕。</p></div>`;
   $("cmX").onclick=cmClose;
   $("cmPlay").onclick=()=>{if(CM.paused){CM.paused=false;cmDraw();if(cmaUse()&&CMA.el&&CMA.chunk&&!CMA.dirty){CMA.el.play().catch(()=>{});}else{cmaUnlock();cmRun();}}else{CM.paused=true;clearTimeout(CM.timer);stopSpeak();if(CMA.el)CMA.el.pause();cmDraw();}};
   $("cmPrev").onclick=()=>cmJump(-1);$("cmNext").onclick=()=>cmJump(1);
